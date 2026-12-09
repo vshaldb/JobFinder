@@ -42,6 +42,7 @@ venv.bak/
 *.key
 *.cert
 *.secrets
+jobfinder-dced2*
 
 # User-specific application data & logs
 applied_jobs.json

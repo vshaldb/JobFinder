@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Public job board metadata & chunks: anyone can read, ONLY GitHub Actions (Admin SDK) can write
+    match /job_board/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /job_chunks/{chunkId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Private PIN-encrypted vaults:
+    // - Listing all vaults is strictly denied (prevents enumeration)
+    // - Document ID is a PBKDF2-derived hash of the PIN
+    // - Document payload is AES-256-GCM encrypted client-side before upload
+    match /private_vaults/{vaultId} {
+      allow list: if false;
+      allow get: if vaultId.size() >= 32;
+      allow create, update: if vaultId.size() >= 32
+        && request.resource.data.keys().hasAll(['version', 'iv', 'ciphertext', 'updated_at']);
+      allow delete: if vaultId.size() >= 32;
+    }
+
+    // Deny everything else by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

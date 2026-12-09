@@ -336,6 +336,18 @@ JobFinder/
 
 ---
 
+## Web App on GitHub Pages + Firebase + Daily Cron
+
+JobFinder also includes a hosted **GitHub Pages Web App** (`docs/`) backed by **Firebase Cloud Firestore** and **GitHub Actions** (`fetch-jobs.yml`), eliminating the need to run the CLI locally:
+
+- **Public Multi-User Job Board (`docs/#/`)**: Filter by company, multiple locations, ATS platform, domain, posted date, or role keyword; switch between Unified Table & Grouped Company cards; export CSV/JSON.
+- **Private PIN Tracker (`docs/#/private`)**: End-to-end AES-256-GCM encrypted applied-jobs tracker synced to Firestore via your personal PIN (supports importing `applied_jobs.json`, statuses, notes, and referrals).
+- **Daily Cron & On-Demand Browser Fetch**: Runs daily at **05:00 PM IST** (`11:30 UTC`) with default filters (`Location: India`, all enabled companies), and supports on-demand browser fetching with full CLI filter parity via GitHub Actions `workflow_dispatch`. Every fetch replaces the previous Firestore job data so only the latest 24-hour snapshot is stored.
+
+See **[`SETUP_WEB.md`](./SETUP_WEB.md)** for full Firebase & GitHub Pages setup instructions.
+
+---
+
 ## License
 
 MIT License. Feel free to use, modify, and distribute.

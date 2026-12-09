@@ -1,0 +1,144 @@
+name: Fetch Jobs & Sync to Firebase
+
+on:
+  schedule:
+    # Daily at 05:00 PM IST (11:30 UTC)
+    - cron: "30 11 * * *"
+
+  workflow_dispatch:
+    inputs:
+      keyword:
+        description: "Search keyword (e.g. verification, software engineer, analog)"
+        required: false
+        default: ""
+        type: string
+      location:
+        description: "Location filter (default: India; enter ALL for global / no location filter)"
+        required: false
+        default: "India"
+        type: string
+      posted_within_days:
+        description: "Only jobs posted within N days (empty = unlimited)"
+        required: false
+        default: ""
+        type: string
+      companies:
+        description: "Comma-separated company names (empty = all enabled companies)"
+        required: false
+        default: ""
+        type: string
+      ats:
+        description: "ATS provider filter"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - workday
+          - eightfold
+          - greenhouse
+          - icims
+          - rippling
+          - ashby
+          - lever
+          - oracle_hcm
+          - successfactors
+          - jobvite
+          - attrax
+          - google
+          - meta
+          - apple
+          - amazon
+          - mediatek
+          - realtek
+      domain:
+        description: "Company domain tag (e.g. semiconductor, tech, consumer)"
+        required: false
+        default: ""
+        type: string
+      job_family:
+        description: "Job family / department filter (where supported)"
+        required: false
+        default: ""
+        type: string
+      time_type:
+        description: "Employment time type (e.g. Full_Time, Part_Time)"
+        required: false
+        default: ""
+        type: string
+      max_jobs:
+        description: "Max jobs per company (0 = unlimited)"
+        required: false
+        default: "0"
+        type: string
+      workers:
+        description: "Parallel worker threads (1-16, default: 8)"
+        required: false
+        default: "8"
+        type: string
+
+concurrency:
+  group: jobfinder-fetch-sync
+  cancel-in-progress: true
+
+jobs:
+  fetch-and-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Fetch jobs and replace Firebase snapshot
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_KEYWORD: ${{ inputs.keyword }}
+          INPUT_LOCATION: ${{ inputs.location }}
+          INPUT_POSTED_WITHIN: ${{ inputs.posted_within_days }}
+          INPUT_COMPANIES: ${{ inputs.companies }}
+          INPUT_ATS: ${{ inputs.ats }}
+          INPUT_DOMAIN: ${{ inputs.domain }}
+          INPUT_JOB_FAMILY: ${{ inputs.job_family }}
+          INPUT_TIME_TYPE: ${{ inputs.time_type }}
+          INPUT_MAX_JOBS: ${{ inputs.max_jobs }}
+          INPUT_WORKERS: ${{ inputs.workers }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT_JSON repository secret."
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            echo "Running scheduled daily cron fetch (05:00 PM IST, Location=India, All Enabled Companies)..."
+            python scripts/fetch_and_sync.py \
+              --location "India" \
+              --workers "8" \
+              --trigger "cron"
+          else
+            echo "Running on-demand manual fetch..."
+            python scripts/fetch_and_sync.py \
+              --keyword "$INPUT_KEYWORD" \
+              --location "$INPUT_LOCATION" \
+              --posted-within "$INPUT_POSTED_WITHIN" \
+              --company "$INPUT_COMPANIES" \
+              --ats "${INPUT_ATS:-all}" \
+              --domain "$INPUT_DOMAIN" \
+              --job-family "$INPUT_JOB_FAMILY" \
+              --time-type "$INPUT_TIME_TYPE" \
+              --max-jobs "${INPUT_MAX_JOBS:-0}" \
+              --workers "${INPUT_WORKERS:-8}" \
+              --trigger "manual"
+          fi
