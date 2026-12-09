@@ -78,6 +78,8 @@ const els = {
   filterAts: document.getElementById("filter-ats"),
   filterDomain: document.getElementById("filter-domain"),
   filterPosted: document.getElementById("filter-posted"),
+  filterRemote: document.getElementById("filter-remote"),
+  filterSort: document.getElementById("filter-sort"),
   filterRole: document.getElementById("filter-role"),
   locTrigger: document.getElementById("location-trigger"),
   locMenu: document.getElementById("location-menu"),
@@ -393,6 +395,7 @@ function applyFiltersAndRender() {
   const atsVal = els.filterAts.value;
   const domVal = els.filterDomain.value;
   const postedVal = els.filterPosted.value;
+  const remoteVal = els.filterRemote.value;
   const rawRole = els.filterRole.value.trim().toLowerCase();
   const terms = rawRole
     ? rawRole.split(",").map((t) => t.trim()).filter(Boolean)
@@ -411,6 +414,15 @@ function applyFiltersAndRender() {
       if (j.posted_days_ago === null || j.posted_days_ago === undefined || Number(j.posted_days_ago) > maxDays) {
         return false;
       }
+    }
+
+    if (remoteVal !== "all") {
+      const modeStr = `${j.remote_type || ""} ${j.location || ""}`.toLowerCase();
+      const isRemote = /\bremote\b|\bvirtual\b|work from home|\bwfh\b/.test(modeStr);
+      const isHybrid = /\bhybrid\b/.test(modeStr);
+      if (remoteVal === "remote" && !isRemote) return false;
+      if (remoteVal === "hybrid" && !isHybrid) return false;
+      if (remoteVal === "onsite" && (isRemote || isHybrid)) return false;
     }
 
     if (!allLocsSelected && state.selectedLocations) {
@@ -616,6 +628,10 @@ function renderMergedView() {
       } else {
         state.sortBy = col;
         state.sortDir = "asc";
+      }
+      const sortKey = `${state.sortBy}:${state.sortDir}`;
+      if (els.filterSort && Array.from(els.filterSort.options).some((o) => o.value === sortKey)) {
+        els.filterSort.value = sortKey;
       }
       state.page = 1;
       applyFiltersAndRender();
@@ -1028,11 +1044,18 @@ function bindGlobalEvents() {
   });
 
   // Filters
-  [els.filterCompany, els.filterAts, els.filterDomain, els.filterPosted].forEach((el) => {
+  [els.filterCompany, els.filterAts, els.filterDomain, els.filterPosted, els.filterRemote].forEach((el) => {
     el.addEventListener("change", () => {
       state.page = 1;
       applyFiltersAndRender();
     });
+  });
+  els.filterSort.addEventListener("change", () => {
+    const [by, dir] = (els.filterSort.value || "date:asc").split(":");
+    state.sortBy = by || "date";
+    state.sortDir = dir || "asc";
+    state.page = 1;
+    applyFiltersAndRender();
   });
   els.filterRole.addEventListener("input", () => {
     state.page = 1;
@@ -1089,6 +1112,10 @@ function bindGlobalEvents() {
     els.filterAts.value = "all";
     els.filterDomain.value = "all";
     els.filterPosted.value = "all";
+    els.filterRemote.value = "all";
+    els.filterSort.value = "date:asc";
+    state.sortBy = "date";
+    state.sortDir = "asc";
     els.filterRole.value = "";
     state.hideApplied = false;
     els.btnHideApplied.classList.remove("active");

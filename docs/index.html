@@ -95,15 +95,15 @@
       </div>
 
       <!-- Client-Side Filter Controls -->
-      <div class="controls-bar">
-        <div class="control-item">
+      <div class="controls-bar controls-grid">
+        <div class="control-item col-span-3">
           <label for="filter-company">Company</label>
           <select id="filter-company">
             <option value="all">All Companies</option>
           </select>
         </div>
 
-        <div class="control-item">
+        <div class="control-item col-span-3">
           <label for="location-trigger">Locations</label>
           <div class="multiselect-dropdown" id="location-multiselect">
             <button type="button" class="multiselect-trigger" id="location-trigger" aria-expanded="false">
@@ -116,28 +116,28 @@
                   <button type="button" class="btn-micro" id="btn-loc-select-all">Select All</button>
                   <button type="button" class="btn-micro" id="btn-loc-clear-all">Clear All</button>
                 </div>
-                <input type="text" id="loc-search" placeholder="Search locations..." autocomplete="off">
+                <input type="text" id="loc-search" class="multiselect-search-input" placeholder="Search locations..." autocomplete="off">
               </div>
               <div class="multiselect-options" id="loc-options-list"></div>
             </div>
           </div>
         </div>
 
-        <div class="control-item">
+        <div class="control-item col-span-3">
           <label for="filter-ats">ATS Platform</label>
           <select id="filter-ats">
             <option value="all">All Platforms</option>
           </select>
         </div>
 
-        <div class="control-item">
+        <div class="control-item col-span-3">
           <label for="filter-domain">Domain</label>
           <select id="filter-domain">
             <option value="all">All Domains</option>
           </select>
         </div>
 
-        <div class="control-item">
+        <div class="control-item col-span-2">
           <label for="filter-posted">Posted Within</label>
           <select id="filter-posted">
             <option value="all">Any Time</option>
@@ -149,13 +149,35 @@
           </select>
         </div>
 
-        <div class="control-item wide">
-          <label for="filter-role">Search Role / Job ID / Keyword</label>
-          <input type="text" id="filter-role" placeholder="e.g. Verification, RTL, Physical Design, Engineer (comma for OR)..." autocomplete="off">
+        <div class="control-item col-span-2">
+          <label for="filter-remote">Work Mode</label>
+          <select id="filter-remote">
+            <option value="all">All Modes</option>
+            <option value="remote">Remote</option>
+            <option value="hybrid">Hybrid</option>
+            <option value="onsite">On-site / Standard</option>
+          </select>
         </div>
 
-        <div class="control-item">
-          <button type="button" class="btn" id="btn-reset-filters" style="width: 100%;">
+        <div class="control-item col-span-2">
+          <label for="filter-sort">Sort By</label>
+          <select id="filter-sort">
+            <option value="date:asc">Newest First</option>
+            <option value="date:desc">Oldest First</option>
+            <option value="company:asc">Company (A–Z)</option>
+            <option value="title:asc">Role Name (A–Z)</option>
+            <option value="location:asc">Location (A–Z)</option>
+          </select>
+        </div>
+
+        <div class="control-item col-span-4">
+          <label for="filter-role">Search Role / Job ID / Keyword</label>
+          <input type="text" id="filter-role" placeholder="e.g. Verification, RTL, Physical Design (comma for OR)..." autocomplete="off">
+        </div>
+
+        <div class="control-item col-span-2">
+          <label aria-hidden="true">&nbsp;</label>
+          <button type="button" class="btn btn-reset-bar" id="btn-reset-filters">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
             Reset Filters
           </button>

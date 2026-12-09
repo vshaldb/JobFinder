@@ -426,12 +426,12 @@ export class PrivateVaultController {
         </div>
       </div>
 
-      <div class="controls-bar">
-        <div class="control-item wide">
+      <div class="controls-bar controls-grid">
+        <div class="control-item col-span-8">
           <label for="pv-search">Search Applied Jobs</label>
           <input type="text" id="pv-search" value="${escapeHtml(this.searchQuery)}" placeholder="Search company, role, job ID, notes, referral...">
         </div>
-        <div class="control-item">
+        <div class="control-item col-span-4">
           <label for="pv-status-filter">Application Status</label>
           <select id="pv-status-filter">
             <option value="all" ${this.statusFilter === "all" ? "selected" : ""}>All Statuses</option>
