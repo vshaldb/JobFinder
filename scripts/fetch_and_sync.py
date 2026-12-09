@@ -15,6 +15,7 @@ import argparse
 import json
 import logging
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
@@ -273,6 +274,29 @@ def main() -> int:
         for future in as_completed(futures):
             idx, res = future.result()
             results[idx] = res
+
+    # Second-pass sequential retry for rate-limited (429) or transient failures
+    retry_indices = [
+        idx for idx, res in enumerate(results)
+        if res is not None and not res.get("success") and (
+            "429" in str(res.get("error") or "")
+            or "timeout" in str(res.get("error") or "").lower()
+            or "503" in str(res.get("error") or "")
+        )
+    ]
+    if retry_indices:
+        logger.info(
+            "Cooling down 12s before retrying %d rate-limited/transient company/ies sequentially...",
+            len(retry_indices),
+        )
+        time.sleep(12)
+        for idx in retry_indices:
+            comp = target_companies[idx]
+            logger.info("Retry pass for %s (%s)...", comp.get("name"), comp.get("ats"))
+            _, retry_res = fetch_worker(idx, comp)
+            if retry_res.get("success") or retry_res.get("jobs_fetched", 0) > results[idx].get("jobs_fetched", 0):
+                results[idx] = retry_res
+            time.sleep(2)
 
     final_results: List[dict] = [r for r in results if r is not None]
     total_fetched = sum(int(r.get("jobs_fetched") or 0) for r in final_results)

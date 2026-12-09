@@ -3,7 +3,10 @@ Workday Careers Fetcher
 Fetches job postings from Workday-based career portals using the CXS internal API.
 """
 
+import os
 import re
+import random
+import threading
 import requests
 import time
 import logging
@@ -24,7 +27,77 @@ WORKDAY_HEADERS = {
 
 PAGE_LIMIT = 20          # Workday caps at 20 per page
 REQUEST_DELAY = 1.0      # Seconds between paginated requests (be polite)
+COMPANY_COOLDOWN = 1.5   # Cooldown between companies sharing a Workday datacenter
 MAX_PAGES = 50           # Safety cap: never fetch more than 50 pages per company
+MAX_RETRIES = 4          # Retries on HTTP 429 / 5xx rate limits
+
+# Serialize Workday requests on shared CI runners (GitHub Actions) and limit
+# concurrent Workday datacenters locally so we do not trigger HTTP 429 bursts.
+_WORKDAY_CONCURRENCY = 1 if os.environ.get("GITHUB_ACTIONS") == "true" else 2
+_GLOBAL_WORKDAY_SEMAPHORE = threading.Semaphore(_WORKDAY_CONCURRENCY)
+_DATACENTER_LOCKS_GUARD = threading.Lock()
+_DATACENTER_LOCKS: Dict[str, threading.Lock] = {}
+
+
+def _get_datacenter_lock(company: dict) -> threading.Lock:
+    dc = (company.get("datacenter") or company.get("host") or "default").strip().lower()
+    with _DATACENTER_LOCKS_GUARD:
+        if dc not in _DATACENTER_LOCKS:
+            _DATACENTER_LOCKS[dc] = threading.Lock()
+        return _DATACENTER_LOCKS[dc]
+
+
+def _compute_retry_wait(response: Optional[requests.Response], attempt: int) -> float:
+    if response is not None:
+        retry_after = response.headers.get("Retry-After")
+        if retry_after:
+            try:
+                return min(45.0, max(1.0, float(retry_after)))
+            except ValueError:
+                pass
+    base = min(30.0, (2 ** attempt) * 3.0)
+    return base + random.uniform(0.5, 2.0)
+
+
+def _request_with_retry(
+    session: requests.Session,
+    method: str,
+    url: str,
+    company_name: str,
+    **kwargs,
+) -> requests.Response:
+    """Execute an HTTP request with exponential backoff on HTTP 429 / 5xx."""
+    last_exc: Optional[Exception] = None
+    for attempt in range(MAX_RETRIES + 1):
+        try:
+            resp = session.request(method, url, **kwargs)
+            if resp.status_code in (429, 502, 503, 504):
+                if attempt < MAX_RETRIES:
+                    wait_s = _compute_retry_wait(resp, attempt)
+                    logger.warning(
+                        f"{company_name}: HTTP {resp.status_code} rate-limited on {url}. "
+                        f"Retrying in {wait_s:.1f}s (attempt {attempt + 1}/{MAX_RETRIES})..."
+                    )
+                    time.sleep(wait_s)
+                    continue
+            resp.raise_for_status()
+            return resp
+        except requests.exceptions.RequestException as exc:
+            last_exc = exc
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            retryable = status in (429, 502, 503, 504) or status is None
+            if retryable and attempt < MAX_RETRIES:
+                wait_s = _compute_retry_wait(getattr(exc, "response", None), attempt)
+                logger.warning(
+                    f"{company_name}: Request error ({exc}). "
+                    f"Retrying in {wait_s:.1f}s (attempt {attempt + 1}/{MAX_RETRIES})..."
+                )
+                time.sleep(wait_s)
+                continue
+            raise
+    if last_exc:
+        raise last_exc
+    raise RuntimeError("Unexpected retry loop termination")
 
 # Synonyms for common location searches (e.g. India tech hubs)
 LOCATION_SYNONYMS = {
@@ -306,21 +379,31 @@ def normalize_job(raw: dict, company: dict, filters: dict) -> dict:
 
 
 def _enrich_missing_posted_dates(company: dict, jobs: List[dict], session: requests.Session) -> None:
-    """Fetch job details concurrently to populate missing posted_on dates."""
+    """Fetch job details gently to populate missing posted_on dates."""
     from concurrent.futures import ThreadPoolExecutor
 
     tenant = company["tenant"]
     site_name = company["site_name"]
     host = get_base_host(company)
     base_url = f"https://{host}/wday/cxs/{tenant}/{site_name}"
+    rate_limited_flag = threading.Event()
 
     def fetch_detail(job: dict) -> None:
+        if rate_limited_flag.is_set():
+            return
         ext_path = job.get("external_path", "")
         if not ext_path:
             return
         url = f"{base_url}{ext_path}"
         try:
-            resp = session.get(url, timeout=5)
+            time.sleep(0.2)
+            resp = session.get(url, timeout=8)
+            if resp.status_code == 429:
+                # Stop further detail enrichment for this company to avoid triggering
+                # datacenter-wide 429 limits; already-fetched list jobs remain intact.
+                rate_limited_flag.set()
+                logger.warning(f"{company['name']}: Detail endpoint hit 429; skipping remaining date enrichment.")
+                return
             if resp.status_code == 200:
                 info = resp.json().get("jobPostingInfo", {})
                 posted_on = info.get("postedOn") or ""
@@ -337,7 +420,7 @@ def _enrich_missing_posted_dates(company: dict, jobs: List[dict], session: reque
         except Exception as e:
             logger.debug(f"Failed to fetch detail for {ext_path}: {e}")
 
-    with ThreadPoolExecutor(max_workers=min(len(jobs), 8)) as executor:
+    with ThreadPoolExecutor(max_workers=min(len(jobs), 2)) as executor:
         list(executor.map(fetch_detail, jobs))
 
 
@@ -371,6 +454,28 @@ def fetch_company_jobs(
         "jobs": list[dict],
     }
     """
+    dc_lock = _get_datacenter_lock(company)
+    with _GLOBAL_WORKDAY_SEMAPHORE:
+        with dc_lock:
+            try:
+                return _fetch_company_jobs_locked(
+                    company=company,
+                    filters=filters,
+                    session=session,
+                    max_jobs=max_jobs,
+                    posted_within_days=posted_within_days,
+                )
+            finally:
+                time.sleep(COMPANY_COOLDOWN)
+
+
+def _fetch_company_jobs_locked(
+    company: dict,
+    filters: dict,
+    session: requests.Session,
+    max_jobs: Optional[int] = None,
+    posted_within_days: Optional[int] = None,
+) -> dict:
     api_url = build_api_url(company)
     all_jobs = []
     offset = 0
@@ -401,10 +506,15 @@ def fetch_company_jobs(
         body = build_request_body(company, filters, offset)
 
         try:
-            response = session.post(
-                api_url, json=body, headers=headers, timeout=30
+            response = _request_with_retry(
+                session=session,
+                method="POST",
+                url=api_url,
+                company_name=company["name"],
+                json=body,
+                headers=headers,
+                timeout=30,
             )
-            response.raise_for_status()
         except requests.exceptions.HTTPError as e:
             status = e.response.status_code if e.response is not None else "?"
             error_msg = f"HTTP {status}: {e}"
@@ -465,8 +575,7 @@ def fetch_company_jobs(
             break
 
         # Polite delay between pages
-        if page > 1:
-            time.sleep(REQUEST_DELAY)
+        time.sleep(REQUEST_DELAY)
 
     # For any returned jobs where posted_on is still empty, enrich via detail API
     missing_date_jobs = [j for j in all_jobs if not j.get("posted_on") and j.get("external_path")]
