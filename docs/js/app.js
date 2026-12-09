@@ -1067,10 +1067,12 @@ function bindGlobalEvents() {
     e.stopPropagation();
     const isOpen = els.locMenu.style.display === "block";
     els.locMenu.style.display = isOpen ? "none" : "block";
+    els.locTrigger.setAttribute("aria-expanded", String(!isOpen));
   });
   document.addEventListener("click", (e) => {
     if (!document.getElementById("location-multiselect")?.contains(e.target)) {
       els.locMenu.style.display = "none";
+      els.locTrigger.setAttribute("aria-expanded", "false");
     }
   });
   els.locSearch.addEventListener("input", (e) => {
