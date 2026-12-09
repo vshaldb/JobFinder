@@ -75,8 +75,6 @@ const els = {
   statAppliedCount: document.getElementById("stat-applied-count"),
   statAppliedLabel: document.getElementById("stat-applied-label"),
   filterCompany: document.getElementById("filter-company"),
-  filterAts: document.getElementById("filter-ats"),
-  filterDomain: document.getElementById("filter-domain"),
   filterPosted: document.getElementById("filter-posted"),
   filterRemote: document.getElementById("filter-remote"),
   filterSort: document.getElementById("filter-sort"),
@@ -318,16 +316,12 @@ function renderSummaryHeader() {
 }
 
 function populateFilterDropdowns() {
-  // Company select
+  // Company select & Locations multiselect
   const compCounts = new Map();
-  const atsSet = new Set();
-  const domainSet = new Set();
   const locCounts = new Map();
 
   for (const j of state.allJobs) {
     compCounts.set(j.company, (compCounts.get(j.company) || 0) + 1);
-    if (j.source_ats) atsSet.add(j.source_ats);
-    if (j.domain) domainSet.add(j.domain);
     const tags = Array.isArray(j.loc_tags) && j.loc_tags.length ? j.loc_tags : [j.location || "Unspecified"];
     for (const t of tags) {
       locCounts.set(t, (locCounts.get(t) || 0) + 1);
@@ -340,20 +334,6 @@ function populateFilterDropdowns() {
     `<option value="all">All Companies (${state.allJobs.length})</option>` +
     sortedComps.map(([c, cnt]) => `<option value="${escapeHtml(c)}">${escapeHtml(c)} (${cnt})</option>`).join("");
   if (compCounts.has(prevComp)) els.filterCompany.value = prevComp;
-
-  // ATS select
-  const prevAts = els.filterAts.value;
-  els.filterAts.innerHTML =
-    `<option value="all">All Platforms</option>` +
-    Array.from(atsSet).sort().map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a.toUpperCase())}</option>`).join("");
-  if (atsSet.has(prevAts)) els.filterAts.value = prevAts;
-
-  // Domain select
-  const prevDom = els.filterDomain.value;
-  els.filterDomain.innerHTML =
-    `<option value="all">All Domains</option>` +
-    Array.from(domainSet).sort().map((d) => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("");
-  if (domainSet.has(prevDom)) els.filterDomain.value = prevDom;
 
   // Locations multiselect
   const sortedLocs = Array.from(locCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -392,8 +372,6 @@ function updateLocationTriggerLabel() {
 
 function applyFiltersAndRender() {
   const compVal = els.filterCompany.value;
-  const atsVal = els.filterAts.value;
-  const domVal = els.filterDomain.value;
   const postedVal = els.filterPosted.value;
   const remoteVal = els.filterRemote.value;
   const rawRole = els.filterRole.value.trim().toLowerCase();
@@ -406,8 +384,6 @@ function applyFiltersAndRender() {
 
   let filtered = state.allJobs.filter((j) => {
     if (compVal !== "all" && j.company !== compVal) return false;
-    if (atsVal !== "all" && (j.source_ats || "").toLowerCase() !== atsVal.toLowerCase()) return false;
-    if (domVal !== "all" && (j.domain || "").toLowerCase() !== domVal.toLowerCase()) return false;
 
     if (postedVal !== "all") {
       const maxDays = Number(postedVal);
@@ -1044,7 +1020,7 @@ function bindGlobalEvents() {
   });
 
   // Filters
-  [els.filterCompany, els.filterAts, els.filterDomain, els.filterPosted, els.filterRemote].forEach((el) => {
+  [els.filterCompany, els.filterPosted, els.filterRemote].forEach((el) => {
     el.addEventListener("change", () => {
       state.page = 1;
       applyFiltersAndRender();
@@ -1111,8 +1087,6 @@ function bindGlobalEvents() {
   // Reset filters
   document.getElementById("btn-reset-filters")?.addEventListener("click", () => {
     els.filterCompany.value = "all";
-    els.filterAts.value = "all";
-    els.filterDomain.value = "all";
     els.filterPosted.value = "all";
     els.filterRemote.value = "all";
     els.filterSort.value = "date:asc";
