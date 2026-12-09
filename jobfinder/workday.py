@@ -18,23 +18,22 @@ logger = logging.getLogger(__name__)
 WORKDAY_HEADERS = {
     "Content-Type": "application/json",
     "Accept": "application/json",
+    "Accept-Language": "en-US,en;q=0.9",
     "User-Agent": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
         "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/120.0.0.0 Safari/537.36"
+        "Chrome/124.0.0.0 Safari/537.36"
     ),
 }
 
 PAGE_LIMIT = 20          # Workday caps at 20 per page
-REQUEST_DELAY = 1.0      # Seconds between paginated requests (be polite)
-COMPANY_COOLDOWN = 1.5   # Cooldown between companies sharing a Workday datacenter
+REQUEST_DELAY = 0.8      # Seconds between paginated requests (be polite)
+COMPANY_COOLDOWN = 0.8   # Cooldown between companies sharing a Workday datacenter
 MAX_PAGES = 50           # Safety cap: never fetch more than 50 pages per company
-MAX_RETRIES = 4          # Retries on HTTP 429 / 5xx rate limits
+MAX_RETRIES = 2          # Fast bounded retries on HTTP 429 / 5xx
 
-# Serialize Workday requests on shared CI runners (GitHub Actions) and limit
-# concurrent Workday datacenters locally so we do not trigger HTTP 429 bursts.
-_WORKDAY_CONCURRENCY = 1 if os.environ.get("GITHUB_ACTIONS") == "true" else 2
-_GLOBAL_WORKDAY_SEMAPHORE = threading.Semaphore(_WORKDAY_CONCURRENCY)
+# Serialize Workday requests per datacenter (wd1, wd5, etc.) while allowing
+# different datacenters to proceed concurrently without hanging the runner.
 _DATACENTER_LOCKS_GUARD = threading.Lock()
 _DATACENTER_LOCKS: Dict[str, threading.Lock] = {}
 
@@ -52,11 +51,10 @@ def _compute_retry_wait(response: Optional[requests.Response], attempt: int) -> 
         retry_after = response.headers.get("Retry-After")
         if retry_after:
             try:
-                return min(45.0, max(1.0, float(retry_after)))
+                return min(8.0, max(1.0, float(retry_after)))
             except ValueError:
                 pass
-    base = min(30.0, (2 ** attempt) * 3.0)
-    return base + random.uniform(0.5, 2.0)
+    return min(8.0, (attempt + 1) * 2.5 + random.uniform(0.3, 1.0))
 
 
 def _request_with_retry(
@@ -455,18 +453,33 @@ def fetch_company_jobs(
     }
     """
     dc_lock = _get_datacenter_lock(company)
-    with _GLOBAL_WORKDAY_SEMAPHORE:
-        with dc_lock:
-            try:
-                return _fetch_company_jobs_locked(
-                    company=company,
-                    filters=filters,
-                    session=session,
-                    max_jobs=max_jobs,
-                    posted_within_days=posted_within_days,
-                )
-            finally:
-                time.sleep(COMPANY_COOLDOWN)
+    with dc_lock:
+        try:
+            return _fetch_company_jobs_locked(
+                company=company,
+                filters=filters,
+                session=session,
+                max_jobs=max_jobs,
+                posted_within_days=posted_within_days,
+            )
+        finally:
+            time.sleep(COMPANY_COOLDOWN)
+
+
+def _prewarm_session(session: requests.Session, base_url: str, site_name: str, company_name: str) -> None:
+    """Visit the career site landing page once to obtain Workday session/edge cookies."""
+    try:
+        session.get(
+            f"{base_url}/{site_name}",
+            headers={
+                "User-Agent": WORKDAY_HEADERS["User-Agent"],
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language": "en-US,en;q=0.9",
+            },
+            timeout=10,
+        )
+    except Exception as e:
+        logger.debug(f"{company_name}: Pre-warm GET skipped ({e})")
 
 
 def _fetch_company_jobs_locked(
@@ -484,11 +497,17 @@ def _fetch_company_jobs_locked(
 
     logger.info(f"Fetching jobs from {company['name']} → {api_url}")
 
-    # Construct headers with proper Origin/Referer
+    # Construct headers with proper Origin/Referer and optional proxy
     tenant = company["tenant"]
     site_name = company["site_name"]
     host = get_base_host(company)
     base_url = f"https://{host}"
+
+    proxy_url = os.environ.get("WORKDAY_PROXY_URL", "").strip()
+    if proxy_url and not session.proxies:
+        session.proxies.update({"http": proxy_url, "https": proxy_url})
+
+    _prewarm_session(session, base_url, site_name, company["name"])
 
     headers = {
         **WORKDAY_HEADERS,

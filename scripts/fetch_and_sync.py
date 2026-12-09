@@ -275,7 +275,8 @@ def main() -> int:
             idx, res = future.result()
             results[idx] = res
 
-    # Second-pass sequential retry for rate-limited (429) or transient failures
+    # Second-pass retry only for a small number of transient failures so an
+    # IP-wide Workday 429 block cannot stall the GitHub Actions job for 20+ mins.
     retry_indices = [
         idx for idx, res in enumerate(results)
         if res is not None and not res.get("success") and (
@@ -284,19 +285,23 @@ def main() -> int:
             or "503" in str(res.get("error") or "")
         )
     ]
-    if retry_indices:
+    if 0 < len(retry_indices) <= 5:
         logger.info(
-            "Cooling down 12s before retrying %d rate-limited/transient company/ies sequentially...",
+            "Cooling down 5s before retrying %d transient failure(s)...",
             len(retry_indices),
         )
-        time.sleep(12)
+        time.sleep(5)
         for idx in retry_indices:
             comp = target_companies[idx]
             logger.info("Retry pass for %s (%s)...", comp.get("name"), comp.get("ats"))
             _, retry_res = fetch_worker(idx, comp)
             if retry_res.get("success") or retry_res.get("jobs_fetched", 0) > results[idx].get("jobs_fetched", 0):
                 results[idx] = retry_res
-            time.sleep(2)
+    elif len(retry_indices) > 5:
+        logger.warning(
+            "Skipping second-pass retry: %d companies hit rate limits/timeouts (likely IP-level throttling).",
+            len(retry_indices),
+        )
 
     final_results: List[dict] = [r for r in results if r is not None]
     total_fetched = sum(int(r.get("jobs_fetched") or 0) for r in final_results)

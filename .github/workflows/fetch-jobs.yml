@@ -84,7 +84,7 @@ concurrency:
 jobs:
   fetch-and-sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 12
 
     steps:
       - name: Checkout repository
@@ -103,7 +103,9 @@ jobs:
 
       - name: Fetch jobs and replace Firebase snapshot
         env:
+          PYTHONUNBUFFERED: "1"
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          WORKDAY_PROXY_URL: ${{ secrets.WORKDAY_PROXY_URL }}
           EVENT_NAME: ${{ github.event_name }}
           INPUT_KEYWORD: ${{ inputs.keyword }}
           INPUT_LOCATION: ${{ inputs.location }}
